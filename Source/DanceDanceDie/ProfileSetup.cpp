@@ -55,7 +55,7 @@ namespace ProfileSetup
 	const FLinearColor Ink(0.02f, 0.02f, 0.03f, 1.f); // inside of bubbles and the name field; text on the button
 	// screen background. the photos are see-through wherever the capture is pure black (M_UI_ProfilePhoto), so this
 	// shows around the characters too, with no box. it sits outside the PS1 retainers: no Gain / colour steps on it
-	const FLinearColor BackColor = FLinearColor(FColor::FromHex("222222"));
+	const FLinearColor BackColor = FLinearColor(FColor::FromHex("161B26")); // the chat's Backdrop (IntroChat.cpp) uses the same: change both
 
 	// solid block of a fixed size. UImage::SetDesiredSizeOverride is not kept before the slate widget exists: use the brush size
 	void Block(UImage* Img, const FLinearColor& Color, float W, float H)
