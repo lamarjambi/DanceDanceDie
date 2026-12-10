@@ -6,3 +6,4 @@
 /Saved
 *.sln
 AGENTS.md
+/Scripts/*.py

@@ -84,7 +84,7 @@ void UIntroChatWidget::NativeOnInitialized()
 
 	// backdrop
 	Backdrop = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Backdrop"));
-	Backdrop->SetColorAndOpacity(FLinearColor::Black); // = profile screen
+	Backdrop->SetColorAndOpacity(FLinearColor(FColor::FromHex("161B26"))); // = profile screen (ProfileSetup::BackColor): change both
 	Backdrop->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 	Fill(Root->AddChildToCanvas(Backdrop));
 

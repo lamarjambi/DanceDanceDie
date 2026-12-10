@@ -53,6 +53,9 @@ namespace ProfileSetup
 	constexpr float TearRoom = 16.f;     // clear strip left + right of the button inside its retainer, so torn rows have somewhere to go
 	const FVector2D Shadow(4.f, 4.f);    // text shadow
 	const FLinearColor Ink(0.02f, 0.02f, 0.03f, 1.f); // inside of bubbles and the name field; text on the button
+	// screen background. the photos are see-through wherever the capture is pure black (M_UI_ProfilePhoto), so this
+	// shows around the characters too, with no box. it sits outside the PS1 retainers: no Gain / colour steps on it
+	const FLinearColor BackColor = FLinearColor(FColor::FromHex("161B26")); // the chat's Backdrop (IntroChat.cpp) uses the same: change both
 
 	// solid block of a fixed size. UImage::SetDesiredSizeOverride is not kept before the slate widget exists: use the brush size
 	void Block(UImage* Img, const FLinearColor& Color, float W, float H)
@@ -158,14 +161,10 @@ void UProfileSetupWidget::NativeOnInitialized()
 	WidgetTree->RootWidget = Root;
 	auto Fill = [](UCanvasPanelSlot* S) { S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); S->SetOffsets(FMargin(0.f)); };
 
-	// black, not the chat's dark blue: the captures have a black background, so the characters stand on it with no box around them
 	UImage* Back = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("ProfileBack"));
-	Back->SetColorAndOpacity(FLinearColor::Black);
+	Back->SetColorAndOpacity(ProfileSetup::BackColor);
 	Fill(Root->AddChildToCanvas(Back));
 
-	// everything goes through M_UI_PS1 (same as the menu and credits), but in pieces: the material glitches a whole retainer,
-	// and only the thing under the mouse may glitch (user choice: calm until then). so each character and the button get
-	// their own retainer, side by side, never nested (nested = pixelated and brightened twice)
 	auto Wrap = [this](UWidget* Content) -> URetainerBox*
 	{
 		URetainerBox* R = WidgetTree->ConstructWidget<URetainerBox>(URetainerBox::StaticClass());
@@ -181,7 +180,7 @@ void UProfileSetupWidget::NativeOnInitialized()
 	Retainer = Wrap(Stage); // the still parts (invite, title); full screen, so it also gives the block size for the others
 	Fill(Root->AddChildToCanvas(Retainer));
 
-	// top left: the invite arrives as a text message, then what to do about it. all in the chat's font.
+	// top left: the invite arrives as a text message, then what to do about it
 	// text under ~40 px gets eaten by the pixelation
 	UVerticalBox* Head = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ProfileHead"));
 	{
@@ -215,7 +214,6 @@ void UProfileSetupWidget::NativeOnInitialized()
 	TitleText->SetShadowOffset(ProfileSetup::Shadow);
 	Head->AddChildToVerticalBox(TitleText)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
 
-	// the characters: full bodies side by side, no frames. arrow over the picked one, name under each
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ProfileCharacters"));
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(Row);
@@ -234,8 +232,7 @@ void UProfileSetupWidget::NativeOnInitialized()
 
 		UVerticalBox* Tile = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 
-		// the bubble hangs into the picture, so it needs its own layer on top: siblings in a box share one layer and the
-		// (opaque) picture can end up drawn over it
+		// the bubble hangs into the picture, so it needs its own layer on top
 		UOverlay* Stack = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 		UImage* Photo = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
 		USizeBox* PhotoBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
@@ -251,8 +248,6 @@ void UProfileSetupWidget::NativeOnInitialized()
 		}
 		Tile->AddChildToVerticalBox(Stack);
 
-		// no "MICHELLE" / "ABE" under them (user choice): the only name on this screen is the one the player types
-
 		URetainerBox* CharRetainer = Wrap(Tile);
 		CharRetainer->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 		CharRetainers.Add(CharRetainer);
@@ -260,8 +255,7 @@ void UProfileSetupWidget::NativeOnInitialized()
 		UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(Btn);
 		HS->SetPadding(FMargin(i == 0 ? 0.f : 30.f, 0.f, i == 0 ? 30.f : 0.f, 0.f));
 
-		// the typing bubble sits just over this character's head, not over the (taller) picture: head height from the mesh bounds,
-		// mapped through the capture camera to a distance below the top of the picture
+		// the typing bubble sits just over this character's head
 		float Drop = 0.f;
 		if (const USkeletalMesh* M = Characters[i].Mesh)
 		{
@@ -279,7 +273,6 @@ void UProfileSetupWidget::NativeOnInitialized()
 		Photos.Add(Photo);
 	}
 
-	// bottom: a message bar like the one you type texts into. the name goes in the field, JOIN CHAT is its send button
 	UHorizontalBox* Bar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ProfileBar"));
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(Bar);
