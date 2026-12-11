@@ -13,6 +13,12 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "Engine/Engine.h"
 #include "Animation/AnimationAsset.h"
 #include "Engine/Font.h"
@@ -43,6 +49,14 @@ namespace IntroChat
 	constexpr float ScrollStep = 90.f;   // px per wheel tick
 	constexpr float ScrollSpeed = 900.f; // px/s while a key/stick is held
 	constexpr float FollowSlack = 40.f;  // within this many px of the bottom = keep following new msgs
+
+	// the player's name inside a message ("{Name}", with its @ if it has one) turns black and gets a box of
+	// this colour behind it, like a highlighter (user choice: black on yellow, not yellow or white text).
+	// StartChat wraps the name in these two private-use chars, MakeBubble reads them
+	const FLinearColor MentionColor(1.f, 0.8f, 0.05f, 1.f);
+	constexpr float MentionPad = 6.f; // box sticks out this far left and right of the name
+	constexpr TCHAR MentionOpen = TCHAR(0xE000);
+	constexpr TCHAR MentionClose = TCHAR(0xE001);
 
 	// widgets are built in NativeOnInitialized and found by name (keeps the header / live coding untouched)
 	UScrollBox* GetScroll(const UUserWidget* W)
@@ -84,7 +98,7 @@ void UIntroChatWidget::NativeOnInitialized()
 
 	// backdrop
 	Backdrop = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Backdrop"));
-	Backdrop->SetColorAndOpacity(FLinearColor(FColor::FromHex("161B26"))); // = profile screen (ProfileSetup::BackColor): change both
+	Backdrop->SetColorAndOpacity(FLinearColor(FColor::FromHex("1B0E28"))); 
 	Backdrop->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 	Fill(Root->AddChildToCanvas(Backdrop));
 
@@ -231,9 +245,57 @@ UWidget* UIntroChatWidget::MakeBubble(const FString& Sender, const FString& Body
 	Text->SetFont(BodyFont(46));
 	Text->SetColorAndOpacity(FSlateColor(bCreepy ? FLinearColor(1.f, 0.85f, 0.85f) : FLinearColor::White));
 	Text->SetAutoWrapText(true);
+	UWidget* BodyWidget = Text;
+	if (Body.Contains(FString::Chr(IntroChat::MentionOpen)))
+	{
+		// a text block can't draw a box behind one word: a message with the player's name in it is a wrap box with
+		// one text block per word, and the name sits in a coloured border
+		UWrapBox* Wrap = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass());
+		Wrap->SetExplicitWrapSize(true);
+		Wrap->SetWrapSize(IntroChat::BubbleMaxWidth - 40.f); // bubble width minus its left + right padding
+		const FSlateFontInfo Font = BodyFont(46);
+		const float SpaceWidth = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(TEXT(" "), Font).X;
+		FString Word;
+		bool bMention = false;
+		UWrapBoxSlot* Last = nullptr;
+		auto Flush = [&]()
+		{
+			if (Word.IsEmpty()) { return; }
+			UTextBlock* T = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+			T->SetText(FText::FromString(Word));
+			T->SetFont(Font);
+			T->SetColorAndOpacity(FSlateColor(bCreepy ? FLinearColor(1.f, 0.85f, 0.85f) : FLinearColor::White));
+			UWidget* Piece = T;
+			if (bMention)
+			{
+				UBorder* Mark = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+				Mark->SetBrush(FSlateColorBrush(IntroChat::MentionColor));
+				Mark->SetPadding(FMargin(IntroChat::MentionPad, 0.f));
+				Mark->SetContent(T);
+				T->SetColorAndOpacity(FSlateColor(FLinearColor::Black));
+				Piece = Mark;
+			}
+			Last = Wrap->AddChildToWrapBox(Piece);
+			Word.Reset();
+		};
+		for (const TCHAR C : Body)
+		{
+			if (C == IntroChat::MentionOpen) { Flush(); bMention = true; }
+			else if (C == IntroChat::MentionClose) { Flush(); bMention = false; }
+			else if (FChar::IsWhitespace(C) && !bMention) // a name with a space in it stays one piece
+			{
+				Flush();
+				// the gap goes after the word: in front, it would indent a wrapped line
+				if (Last) { Last->SetPadding(FMargin(0.f, 0.f, SpaceWidth, 0.f)); }
+			}
+			else { Word.AppendChar(C); }
+		}
+		Flush();
+		BodyWidget = Wrap;
+	}
 	if (!Photo || !Body.IsEmpty())
 	{
-		V->AddChildToVerticalBox(Text);
+		V->AddChildToVerticalBox(BodyWidget);
 	}
 
 	B->SetContent(V);
@@ -601,6 +663,15 @@ namespace IntroChat
 	{
 		return S.Replace(TEXT("{Name}"), *Name.ToLower(), ESearchCase::IgnoreCase);
 	}
+
+	// same, with the name (and the @ in front of it) marked for the highlight colour
+	FString WithMention(const FString& S, const FString& Name)
+	{
+		const FString Open = FString::Chr(MentionOpen);
+		const FString Marked = Name.ToLower() + FString::Chr(MentionClose);
+		return S.Replace(TEXT("@{Name}"), *(Open + TEXT("@") + Marked), ESearchCase::IgnoreCase)
+			.Replace(TEXT("{Name}"), *(Open + Marked), ESearchCase::IgnoreCase);
+	}
 }
 
 void AIntroChatGameMode::StartChat(APlayerController* PC)
@@ -613,7 +684,8 @@ void AIntroChatGameMode::StartChat(APlayerController* PC)
 	Chat->Messages = Messages;
 	for (FIntroChatMessage& M : Chat->Messages)
 	{
-		M.Body = IntroChat::WithName(M.Body, Name);
+		// system lines are plain text blocks: no highlight there
+		M.Body = M.Sender.IsEmpty() ? IntroChat::WithName(M.Body, Name) : IntroChat::WithMention(M.Body, Name);
 	}
 	Chat->ChatTitle = ChatTitle;
 	Chat->ChatSubtitle = IntroChat::WithName(ChatSubtitle, Name);
